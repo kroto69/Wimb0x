@@ -73,22 +73,46 @@ private data class DumpRow(
 /** Parse JSON sederhana (tanpa library). */
 private fun parseDump(json: String): List<DumpRow> {
     val rows = mutableListOf<DumpRow>()
-    // Ekstrak tiap row: {"index": N, "rowId": "...", "fields": [...]}
-    val rowPattern = Regex(
-        """\{\s*"index":\s*(\d+),\s*"rowId":\s*"([^"]+)",\s*"fields":\s*\[(.*?)\]\s*\}""",
-        RegexOption.DOT_MATCHES_ALL,
-    )
+    // Cari header tiap row, lalu cocokkan kurung [..] dengan hitung kedalaman
+    // (regex murni gagal: value U32Array/U64Array mengandung ']' dan field
+    // terakhir row selalu hilang karena lookahead — dua bug nyata, 2026-10-23).
+    val headerPattern = Regex(""""index":\s*(\d+),\s*"rowId":\s*"([^"]+)",\s*"fields":\s*\[""")
     val fieldPattern = Regex(
-        """\{"key":\s*"([^"]+)",\s*"type":\s*"[^"]+",\s*"value":\s*(.+?)\}(?=,|\s*\])""",
+        """\{"key":\s*"([^"]+)",\s*"type":\s*"[^"]+",\s*"value":\s*(.+?)\}(?=,|\s*(?:\]|$))""",
     )
-    rowPattern.findAll(json).forEach { m ->
+    for (m in headerPattern.findAll(json)) {
         val idx = m.groupValues[1].toInt()
         val rowId = m.groupValues[2]
-        val fieldsStr = m.groupValues[3]
+        val fieldsStr = extractBracketed(json, m.range.last) // isi di dalam [..]
         val fields = fieldPattern.findAll(fieldsStr).map { fm ->
             fm.groupValues[1] to fm.groupValues[2].trim()
         }.toList()
         rows.add(DumpRow(idx, rowId, fields))
     }
     return rows
+}
+
+/** Ambil isi antara [..] mulai dari posisi `openIdx` (indeks '['), hormati string "..." dan escape. */
+private fun extractBracketed(s: String, openIdx: Int): String {
+    var depth = 0
+    var inStr = false
+    var i = openIdx
+    while (i < s.length) {
+        val c = s[i]
+        if (inStr) {
+            if (c == '\\') i++ // lewati karakter escaped
+            else if (c == '"') inStr = false
+        } else {
+            when (c) {
+                '"' -> inStr = true
+                '[' -> depth++
+                ']' -> {
+                    depth--
+                    if (depth == 0) return s.substring(openIdx + 1, i)
+                }
+            }
+        }
+        i++
+    }
+    return ""
 }
