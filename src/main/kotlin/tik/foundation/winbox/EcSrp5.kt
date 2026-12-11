@@ -200,6 +200,12 @@ object EcSrp5 {
         username: String,
         password: String,
     ): Secret {
+        // Paritas koordinat-y Montgomery adalah satu bit (0/1). Nilai lain
+        // dari server berarti frame challenge rusak — tolak di sini dengan
+        // pesan jelas, jangan diam-diam dianggap genap lalu gagal di
+        // verifyServer sebagai "password salah" (analog validasi range
+        // proxyState 1..4 di 1.7.2).
+        require(parityB == 0 || parityB == 1) { "parityB di luar 0..1: $parityB" }
         val c = WinboxCurve
         val valPriv = validatorPriv(username, password, salt)
         val (xGamma, _) = c.genPublicKey(valPriv)

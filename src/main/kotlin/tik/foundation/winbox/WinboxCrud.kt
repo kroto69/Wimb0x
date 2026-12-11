@@ -27,6 +27,9 @@ private fun u8F(key: Int, v: Int?): M2Field? =
 private fun u32F(key: Int, v: Long?): M2Field? =
     v?.let { M2Field(key, M2Value.U32(it)) }
 
+private fun u64F(key: Int, v: Long?): M2Field? =
+    v?.let { M2Field(key, M2Value.U64(it.toULong())) }
+
 private fun ipF(key: Int, v: String?): M2Field? =
     v?.let { M2Field(key, M2Value.U32(ipToU32(it))) }
 
@@ -579,7 +582,11 @@ fun WinboxSession.removeQueueResult(id: M2Field): WriteResult =
 data class HsUserInput(
     val name: String? = null,
     val password: String? = null,
-    val profileId: Long? = null, // enm → id dari [63,14]
+    val profileId: Long? = null, // enm → id profil user dari [63,3]
+    val limitUptimeSec: Long? = null, // limit-uptime detik [live 2026-10-20]
+    val limitBytesIn: Long? = null, // limit-bytes-in [live 2026-10-20]
+    val limitBytesOut: Long? = null, // limit-bytes-out [live 2026-10-20]
+    val limitBytesTotal: Long? = null, // limit-bytes-total [live 2026-10-20]
     val comment: String? = null,
     val disabled: Boolean? = null,
 )
@@ -588,6 +595,10 @@ internal fun HsUserInput.toFields() = arrayOf(
     strF(HsUserFields.NAME, name),
     strF(HsUserFields.PASSWORD, password),
     u32F(HsUserFields.PROFILE, profileId),
+    u32F(HsUserFields.LIMIT_UPTIME, limitUptimeSec),
+    u64F(HsUserFields.LIMIT_BYTES_IN, limitBytesIn),
+    u64F(HsUserFields.LIMIT_BYTES_OUT, limitBytesOut),
+    u64F(HsUserFields.LIMIT_BYTES_TOTAL, limitBytesTotal),
     strF(HsUserFields.COMMENT, comment),
     boolF(HsUserFields.DISABLED, disabled),
 )
@@ -615,6 +626,62 @@ fun WinboxSession.removeHsUser(id: M2Field): Boolean =
 /** [live] Result variant — 🟡 belum live-test. */
 fun WinboxSession.removeHsUserResult(id: M2Field): WriteResult =
     writeCatching { removeRow(WinboxPaths.HOTSPOT_USER, id) }
+
+// ================= Hotspot User Profile [63,3] — live 2026-10-20 =================
+
+/**
+ * Input profil user hotspot. Timeout dalam detik (0 = none).
+ * rateLimit format MikroTik: "3M/7M" (rx/tx = up/down klien).
+ */
+data class HsUserProfileInput(
+    val name: String? = null,
+    val rateLimit: String? = null,
+    val sessionTimeoutSec: Long? = null,
+    val idleTimeoutSec: Long? = null,
+    val keepaliveTimeoutSec: Long? = null,
+    val sharedUsers: Int? = null,
+    val onLogin: String? = null, // script on-login [live 2026-10-20]
+    val onLogout: String? = null, // script on-logout [live 2026-10-20]
+    val comment: String? = null,
+    val disabled: Boolean? = null,
+)
+
+internal fun HsUserProfileInput.toFields() = arrayOf(
+    strF(HsUserProfileFields.NAME, name),
+    strF(HsUserProfileFields.RATE_LIMIT, rateLimit),
+    strF(HsUserProfileFields.ON_LOGIN, onLogin),
+    strF(HsUserProfileFields.ON_LOGOUT, onLogout),
+    u32F(HsUserProfileFields.SESSION_TIMEOUT, sessionTimeoutSec),
+    u32F(HsUserProfileFields.IDLE_TIMEOUT, idleTimeoutSec),
+    u32F(HsUserProfileFields.KEEPALIVE_TIMEOUT, keepaliveTimeoutSec),
+    u8F(HsUserProfileFields.SHARED_USERS, sharedUsers),
+    strF(HsUserProfileFields.COMMENT, comment),
+    boolF(HsUserProfileFields.DISABLED, disabled),
+)
+
+/** [live] Tambah profil user hotspot. */
+fun WinboxSession.addHsUserProfile(input: HsUserProfileInput): Boolean =
+    doAdd(WinboxPaths.HOTSPOT_USER_PROFILE, *input.toFields())
+
+/** [live] Result variant. */
+fun WinboxSession.addHsUserProfileResult(input: HsUserProfileInput): WriteResult =
+    writeCatching { addRow(WinboxPaths.HOTSPOT_USER_PROFILE, input.toFields().filterNotNull()) }
+
+/** [live] Ubah profil user hotspot. */
+fun WinboxSession.setHsUserProfile(id: M2Field, input: HsUserProfileInput): Boolean =
+    doSet(WinboxPaths.HOTSPOT_USER_PROFILE, id, *input.toFields())
+
+/** [live] Result variant. */
+fun WinboxSession.setHsUserProfileResult(id: M2Field, input: HsUserProfileInput): WriteResult =
+    writeCatching { setRow(WinboxPaths.HOTSPOT_USER_PROFILE, id, input.toFields().filterNotNull()) }
+
+/** [live] Hapus profil user hotspot. */
+fun WinboxSession.removeHsUserProfile(id: M2Field): Boolean =
+    doRemove(WinboxPaths.HOTSPOT_USER_PROFILE, id)
+
+/** [live] Result variant. */
+fun WinboxSession.removeHsUserProfileResult(id: M2Field): WriteResult =
+    writeCatching { removeRow(WinboxPaths.HOTSPOT_USER_PROFILE, id) }
 
 // ================= Hotspot Server [63,11] — [jg] =================
 
