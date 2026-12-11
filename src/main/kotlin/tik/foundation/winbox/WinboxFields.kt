@@ -204,11 +204,34 @@ object IpServiceFields {
 
 // ================= HOTSPOT — [jg] =================
 
-/** [63,1] Hotspot User — [jg]. */
+/** [63,1] Hotspot User — [jg] + limit live-verified 2026-10-20 (DiffDump v7). */
 object HsUserFields {
     const val NAME = 0x1 // string
     const val PASSWORD = 0x2 // secret
-    const val PROFILE = 0x5 // enm → resolve via [63,14]
+    const val PROFILE = 0x5 // enm → id profil user dari [63,3] (u8/u32)
+    const val LIMIT_UPTIME = 0x1E // u32 detik — limit-uptime (DiffDump: 5h=18000)
+    const val LIMIT_BYTES_IN = 0x1F // u64 — limit-bytes-in
+    const val LIMIT_BYTES_OUT = 0x20 // u64 — limit-bytes-out
+    const val LIMIT_BYTES_TOTAL = 0x21 // u64 — limit-bytes-total
+    const val COMMENT = 0xFE0009
+    const val DISABLED = 0xFE000A
+    const val ROW_ID = 0xFE0001
+}
+
+/**
+ * [63,3] Hotspot User Profile — live-verified 2026-10-20 (DiffDump v7:
+ * profil tes rate-limit=3M/7M session-timeout=2h idle-timeout=17m
+ * keepalive-timeout=4m shared-users=9).
+ */
+object HsUserProfileFields {
+    const val NAME = 0x1 // str — nama ada di 0x1 (bukan 0xFE0010)
+    const val SESSION_TIMEOUT = 0x2 // u32 detik (0 = none, dikirim u8)
+    const val IDLE_TIMEOUT = 0x3 // u32 detik (0 = none, dikirim u8)
+    const val KEEPALIVE_TIMEOUT = 0xE // u8/u32 detik (default 120)
+    const val SHARED_USERS = 0xF // u8 (default 1)
+    const val RATE_LIMIT = 0x10 // str — "3M/7M" (rx/tx = up/down klien)
+    const val ON_LOGIN = 0x11 // str — script jalan saat user login [live 2026-10-20 v6+v7]
+    const val ON_LOGOUT = 0x12 // str — script jalan saat user logout [live 2026-10-20 v7]
     const val COMMENT = 0xFE0009
     const val DISABLED = 0xFE000A
     const val ROW_ID = 0xFE0001

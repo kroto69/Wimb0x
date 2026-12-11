@@ -167,6 +167,16 @@ data class InterfaceInfo(
      * Rx rate bps (0x100D3 "Rx" bigbitrate, dari .jg resmi).
      */
     val rxRateBps: Long? = null,
+    /**
+     * Rx packets (0x100FE "Rx Packets" [.jg]) — LIB-07 M3.
+     * Terisi bila getAllRows withStats=true; null bila router tak mengirim.
+     */
+    val rxPackets: Long? = null,
+    /**
+     * Tx packets (0x100FF "Tx Packets" [.jg]) — LIB-07 M3.
+     * Terisi bila getAllRows withStats=true; null bila router tak mengirim.
+     */
+    val txPackets: Long? = null,
 )
 
 // ================= IP =================
@@ -330,6 +340,22 @@ data class SystemInfo(
     val version: String?,
     /** identity [24,1] key 0xc. */
     val identity: String?,
+    /**
+     * UNMAPPED — total memory [24,2]: key belum terverifikasi dari dump/docs
+     * (system_resource_v6/v7.json hanya berisi baris per-CPU; docs hanya
+     * memetakan 0x1=uptime, 0x3=free mem, 0x9=cpu load). Jangan ditebak.
+     */
+    val totalMemKb: Long? = null,
+    /**
+     * UNMAPPED — total HDD [24,2]: key belum terverifikasi dari dump/docs.
+     * Jangan ditebak.
+     */
+    val totalHddKb: Long? = null,
+    /**
+     * UNMAPPED — free HDD [24,2]: key belum terverifikasi dari dump/docs.
+     * Jangan ditebak.
+     */
+    val freeHddKb: Long? = null,
 )
 
 // ================= SFP =================
@@ -411,3 +437,174 @@ fun parseSfpMonitor(iface: String, output: String): SfpInfo? {
         modulePresent = bool("sfp-module-present"),
     )
 }
+/**
+ * Satu baris sensor [24,29] /system health.
+ *
+ * Nilai SENGAAJA mentah (LIB-08): skala belum bisa dikonfirmasi dari
+ * dump/docs, jadi tidak ada konversi apa pun di sini. Kandidat skala
+ * (HANYA komentar — jangan dipakai sampai terverifikasi):
+ * - voltage mentah 119 -> /10 = 11.9 V (masuk akal untuk rel 12V)
+ * - temperature mentah 44/48 -> derajat Celsius langsung
+ *   (masuk akal untuk suhu board)
+ * Konfirmasi butuh referensi resmi atau DiffDump terhadap WinBox asli.
+ */
+data class SystemHealthSensor(
+    /** Nama sensor dari 0xFE0010, mis. "voltage", "temperature". */
+    val name: String?,
+    /**
+     * Nilai mentah dari 0x15 (U8). UI mengonversi per nama (keputusan juragan
+     * 2026-10-20): "voltage" → /10 Volt, "temperature" → °C langsung;
+     * sensor lain tampil apa adanya. Skala kandidat dari dump, belum
+     * dikonfirmasi referensi resmi.
+     */
+    val rawValue: Int?,
+)
+
+// ================= M3-NETWORK (2026-10-19) — model baca tambahan =================
+// Ditambahkan workstream M3 Network. Aditif: kode existing di atas TIDAK
+// diubah/dipindah. Key didokumentasikan per provenance (dump v6/v7
+// 2026-10-17/19 atau [.jg]); yang belum terverifikasi ditandai UNMAPPED.
+
+/**
+ * Baris /ip dhcp-server [23,0] — dump-verified v6+v7 2026-10-19:
+ * 0x9=Str nama, 0x7=U8 interface enum, 0x5=U32 lease time detik,
+ * 0x8=U8 address-pool enum, 0xFE000A=disabled.
+ */
+data class DhcpServerRow(
+    val rowId: M2Field,
+    val name: String,
+    /** Index opsi interface (0x7) — resolve via getInterfaceOptions. */
+    val interfaceIdx: Int?,
+    /** Lease time detik (0x5). */
+    val leaseTimeSec: Long?,
+    /** Enum pool (0x8) — nama pool UNMAPPED → tampil "pool #N". */
+    val addressPool: Int?,
+    val comment: String?,
+    val disabled: Boolean,
+)
+
+/**
+ * Baris /ip dhcp-server network [23,2] — dump-verified v6+v7 2026-10-19:
+ * 0x1=U32 address, 0x2=U32 netmask, 0x3=U32Array gateway,
+ * 0x4=U32Array DNS, 0xFE0009=comment.
+ *
+ * KOREKSI vs PRD §8.20: PRD menyebut netmask di 0x9, tetapi dump v6/v7
+ * menunjukkan 0x9 selalu U8=0 sedangkan 0x2 = U32 netmask valid
+ * (16777215 = /24). Parser memakai 0x2.
+ * Dump tidak memuat flag disabled untuk tabel ini.
+ */
+data class DhcpNetworkRow(
+    val rowId: M2Field,
+    val address: String?,
+    /** Prefix dari netmask 0x2. */
+    val prefix: Int?,
+    val gateway: String?,
+    val dnsServers: List<String>,
+    val comment: String?,
+)
+
+/**
+ * Baris /ip dns static [14,3] — dump-verified v6 2026-10-19:
+ * 0x1=Str name, 0x17=U8 type, 0x4=U32 TTL detik, 0x5=U32 alamat IPv4
+ * (record A — nilai ter-decode konsisten dengan gateway jaringan),
+ * 0x13=Addr6 (record AAAA), 0xFE0009=comment, 0xFE000A=disabled.
+ * 0x16 (regexp) tidak muncul di dump v6.
+ * Nama type enum UNMAPPED → tampil "type #N" (EnumRegistry kosong).
+ */
+data class DnsStaticRow(
+    val rowId: M2Field,
+    val name: String?,
+    val regexp: String?,
+    val type: Int?,
+    val ttlSec: Long?,
+    val address: String?,
+    val comment: String?,
+    val disabled: Boolean,
+)
+
+/**
+ * /ip dns settings [14,2] singleton — dump-verified v6+v7 2026-10-19:
+ * 0xA=MsgArray daftar server, 0x3=Bool allow-remote-requests.
+ * Isi MsgArray tidak terekam di dump; tiap item di-decode runtime
+ * (U32 pertama → IPv4). Key lain UNMAPPED.
+ */
+data class DnsSettings(
+    val servers: List<String>,
+    val allowRemoteRequests: Boolean?,
+)
+
+/**
+ * Baris /ip hotspot server [63,11] — dump-verified v6 2026-10-19:
+ * 0xFE0010=Str nama, 0x1=U8 interface enum, 0xFE000A=disabled.
+ *
+ * KOREKSI vs HsServerFields.NAME: .jg menulis 0x10 tetapi data live
+ * memakai 0xFE0010 (tidak ada key 0x10 di dump).
+ */
+data class HsServerRow(
+    val rowId: M2Field,
+    val name: String,
+    /** Index opsi interface (0x1) — resolve via getInterfaceOptions. */
+    val interfaceIdx: Int?,
+    val comment: String?,
+    val disabled: Boolean,
+)
+
+/**
+ * Baris /ip hotspot user [63,1] — dump-verified v6 2026-10-19:
+ * 0x1=Str nama, 0x5=U8 profile enum (→ itemId [63,14]),
+ * 0xFE0009=comment, 0xFE000A=disabled.
+ * Key lain (0xB raw, 0xC, 0xD, counter 0x15–0x21) UNMAPPED.
+ */
+data class HsUserRow(
+    val rowId: M2Field,
+    val name: String,
+    val profileIdx: Int?,
+    val comment: String?,
+    val disabled: Boolean,
+)
+
+/**
+ * Baris /ip hotspot ip-binding [63,10] — dump-verified v6 2026-10-19:
+ * 0x1=Raw MAC, 0x7=U32 address, 0x3=U32 to-address, 0x5=U8 server enum
+ * (→ itemId [63,11]), 0x6=U8 type enum, 0xFE0009=comment, 0xFE000A=disabled.
+ * Nama type enum (bypassed/regular/blocked) UNMAPPED → tampil "type #N".
+ */
+data class HsBindingRow(
+    val rowId: M2Field,
+    val mac: String?,
+    val address: String?,
+    val toAddress: String?,
+    val serverIdx: Int?,
+    val type: Int?,
+    val comment: String?,
+    val disabled: Boolean,
+)
+
+/**
+ * Baris /ip hotspot server profile [63,14] — dump-verified v6 2026-10-19:
+ * 0xFE0010=Str nama.
+ */
+data class HsProfileRow(
+    val rowId: M2Field,
+    val name: String,
+)
+
+/**
+ * Baris /ip hotspot USER profile [63,3] — kunci sama dengan yang dipakai
+ * menulis (HsUserProfileFields, live 2026-10-20). Ini profil yang dipilih
+ * user hotspot (rate limit, shared users, masa aktif via on-login) —
+ * BUKAN server profile [63,14].
+ */
+data class HsUserProfileRow(
+    val rowId: M2Field,
+    val name: String,
+    val rateLimit: String?,
+    val sessionTimeoutSec: Long?,
+    val idleTimeoutSec: Long?,
+    val keepaliveTimeoutSec: Long?,
+    val sharedUsers: Int?,
+    /** Script on-login mentah; masa aktif voucher dibaca darinya. */
+    val onLogin: String?,
+    val comment: String?,
+    val disabled: Boolean,
+)

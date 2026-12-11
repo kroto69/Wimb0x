@@ -35,6 +35,7 @@ object WinboxPaths {
     val HOTSPOT_SERVER = listOf(63, 11)
     val HOTSPOT_SERVER_PROFILE = listOf(63, 14)
     val HOTSPOT_USER = listOf(63, 1)
+    val HOTSPOT_USER_PROFILE = listOf(63, 3) // live-verified 2026-10-20 (DiffDump v7)
     val HOTSPOT_IP_BINDING = listOf(63, 10)
     val HOTSPOT_ACTIVE = listOf(63, 13)
     val SYSTEM_RESOURCE = listOf(24, 2)

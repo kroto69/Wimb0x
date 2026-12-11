@@ -81,7 +81,9 @@ class WinboxSubscriber(
     }
 
     private fun syncRequest(msg: M2Message, timeoutMs: Long = 8000): M2Message {
-        val q = LinkedBlockingQueue<M2Message>()
+        // Satu ACK yang ditunggu; antrean berbatas (PENDING_MAX) — duplikat
+        // di luar itu dibuang, sama seperti antrean pending di WinboxSession.
+        val q = LinkedBlockingQueue<M2Message>(WinboxSession.PENDING_MAX)
         val id = session.sendOneWay(msg)
         pending[id] = q
         try {

@@ -562,6 +562,130 @@ fun main() {
         assertEq(null, parseSfpMonitor("sfp1", "name: sfp1\nstatus: no-link\n"))
     }
 
+    test("HsUserProfileInput.toFields: field inti Mikhmon") {
+        val f = HsUserProfileInput(
+            name = "paket-3jam", rateLimit = "2M/5M",
+            sessionTimeoutSec = 10800, idleTimeoutSec = 900,
+            keepaliveTimeoutSec = 180, sharedUsers = 2,
+        ).toFields().filterNotNull()
+        val byKey = f.associate { it.key to it.value }
+        assertEq(M2Value.Str("paket-3jam"), byKey[HsUserProfileFields.NAME])
+        assertEq(M2Value.Str("2M/5M"), byKey[HsUserProfileFields.RATE_LIMIT])
+        assertEq(M2Value.U32(10800), byKey[HsUserProfileFields.SESSION_TIMEOUT])
+        assertEq(M2Value.U32(900), byKey[HsUserProfileFields.IDLE_TIMEOUT])
+        assertEq(M2Value.U32(180), byKey[HsUserProfileFields.KEEPALIVE_TIMEOUT])
+        assertEq(M2Value.U8(2), byKey[HsUserProfileFields.SHARED_USERS])
+    }
+
+    test("HsUserInput.toFields: limit voucher") {
+        val f = HsUserInput(
+            name = "vcr1", password = "abc",
+            limitUptimeSec = 7200, limitBytesTotal = 500_000_000,
+        ).toFields().filterNotNull()
+        val byKey = f.associate { it.key to it.value }
+        assertEq(M2Value.U32(7200), byKey[HsUserFields.LIMIT_UPTIME])
+        assertEq(M2Value.U64(500_000_000uL), byKey[HsUserFields.LIMIT_BYTES_TOTAL])
+        // field null tidak dikirim
+        assertEq(null, byKey[HsUserFields.LIMIT_BYTES_IN])
+    }
+
+    // ---------- HotspotExpiry (riset Mikhmon 2026-10-20) ----------
+    test("HotspotExpiry julianOf 2026-10-20 = 2461334") {
+        assertEq(2461334, HotspotExpiry.julianOf(java.time.LocalDate.of(2026, 10, 20)))
+    }
+    test("HotspotExpiry dateOfJulian bolak-balik") {
+        val d = java.time.LocalDate.of(2027, 2, 28)
+        assertEq(d, HotspotExpiry.dateOfJulian(HotspotExpiry.julianOf(d)))
+    }
+    test("HotspotExpiry parseExpiryJulian") {
+        assertEq(2461337, HotspotExpiry.parseExpiryJulian("exp:2461337;"))
+        assertEq(2461337, HotspotExpiry.parseExpiryJulian("catatan exp:2461337; ok"))
+        assertNull(HotspotExpiry.parseExpiryJulian("tanpa penanda"))
+        assertNull(HotspotExpiry.parseExpiryJulian("exp:abc;"))
+        assertNull(HotspotExpiry.parseExpiryJulian(null))
+    }
+    test("HotspotExpiry onLoginScript memuat validity + idempoten guard") {
+        val s = HotspotExpiry.onLoginScript(7)
+        assertTrue(s.contains("+ 7") || s.contains("+7") || s.contains("today + 7"), "validity terbaking: $s")
+        assertTrue(s.contains("exp:"), "penanda exp ada")
+        assertTrue(s.contains("typeof"), "guard idempoten ada")
+    }
+    test("HotspotExpiry removerScript memuat 3 jalur hapus + guard nil") {
+        val s = HotspotExpiry.removerScript()
+        assertTrue(s.contains("limit-uptime"), "jalur uptime")
+        assertTrue(s.contains("limit-bytes-total"), "jalur bytes")
+        assertTrue(s.contains("exp:"), "jalur exp")
+        assertTrue(s.contains("\"nil\""), "guard typeof nil")
+    }
+    test("HotspotExpiry escapeForQuotedString") {
+        assertEq(":set x \\\"A\\\"; \\\$y", HotspotExpiry.escapeForQuotedString(":set x \"A\"; \$y"))
+    }
+    test("HsUserProfileInput.toFields: on-login/on-logout") {
+        val f = HsUserProfileInput(name = "p", onLogin = ":log info 1", onLogout = ":log info 2")
+            .toFields().filterNotNull()
+        val byKey = f.associate { it.key to it.value }
+        assertEq(M2Value.Str(":log info 1"), byKey[HsUserProfileFields.ON_LOGIN])
+        assertEq(M2Value.Str(":log info 2"), byKey[HsUserProfileFields.ON_LOGOUT])
+        assertEq(0x11, HsUserProfileFields.ON_LOGIN)
+        assertEq(0x12, HsUserProfileFields.ON_LOGOUT)
+    }
+
+    // ---------- Jalur 3 (RE 1.7.2): antrean berbatas + guard login/parity ----------
+    test("mux unsolicited dibatasi 1024, buang terbaru, urutan utuh") {
+        val s = WinboxSession("dummy", 0)
+        try {
+            repeat(WinboxSession.UNSOLICITED_MAX + 6) { i ->
+                s.dispatchMuxMessage(msg(M2Field(0x1, M2Value.Str("m$i"))))
+            }
+            assertEq(WinboxSession.UNSOLICITED_MAX, s.unsolicitedDepth)
+            val drained = mutableListOf<String>()
+            while (true) {
+                val m = s.pollUnsolicitedNow() ?: break
+                drained += m.str(1)!!
+            }
+            assertEq(WinboxSession.UNSOLICITED_MAX, drained.size)
+            assertEq("m0", drained.first()) // awalan utuh — bukan drop-oldest
+            assertEq("m${WinboxSession.UNSOLICITED_MAX - 1}", drained.last())
+        } finally {
+            s.close()
+        }
+    }
+
+    test("mux pending dibatasi 8, duplikat di luar itu dibuang") {
+        val s = WinboxSession("dummy", 0)
+        try {
+            val (id, _) = s.reserveMuxSlot()
+            repeat(WinboxSession.PENDING_MAX + 5) {
+                s.dispatchMuxMessage(msg(sysReqId(id), M2Field(0x1, M2Value.Str("dup"))))
+            }
+            assertEq(WinboxSession.PENDING_MAX, s.pendingDepth(id))
+        } finally {
+            s.close()
+        }
+    }
+
+    test("mproxyOpen/mproxyReadRaw tanpa login lempar WinboxException") {
+        val s = WinboxSession("dummy", 0)
+        try {
+            s.mproxyOpen("x")
+            throw AssertionError("mproxyOpen harus throw")
+        } catch (e: WinboxException) { /* ok */ }
+        try {
+            s.mproxyReadRaw(1)
+            throw AssertionError("mproxyReadRaw harus throw")
+        } catch (e: WinboxException) { /* ok */ }
+    }
+
+    test("processChallenge tolak parity di luar 0..1") {
+        val init = EcSrp5.init()
+        for (bad in listOf(2, 255)) {
+            try {
+                EcSrp5.processChallenge(init, ByteArray(32), bad, ByteArray(16), "u", "p")
+                throw AssertionError("parity $bad harus throw")
+            } catch (e: IllegalArgumentException) { /* ok */ }
+        }
+    }
+
     println("\n=== $passed PASS, $failed FAIL ===")
     if (failed > 0) kotlin.system.exitProcess(1)
 }

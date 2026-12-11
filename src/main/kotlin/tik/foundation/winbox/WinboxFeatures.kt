@@ -224,9 +224,13 @@ fun WinboxSession.getSfpInfo(interfaceName: String): SfpInfo? {
 /** Parse satu baris [20,0] (withStats) menjadi SfpInfo — pure. */
 fun parseSfpRow(iface: String, r: M2Message): SfpInfo? {
     val vendor = r.str(InterfaceFields.SFP_VENDOR_NAME) ?: return null
-    // RX power adalah u32 signed (0xFFFFDDF2 = -8714)
-    val rxRaw = r.uint(InterfaceFields.SFP_RX_POWER)
-    val rxDbm = rxRaw?.let { if (it > 0x7FFFFFFFL) (it - 0x100000000L) / 1000.0 else it / 1000.0 }
+    // Daya optik (RX & TX) adalah u32 SIGNED dalam satuan 0.001 dBm:
+    // 0xFFFFDDF2 = -8714 → -8.714 dBm. TX sempat dibaca unsigned mentah
+    // (bug laporan juragan 2026-10-20: tampil 4294961.34 dBm, seharusnya
+    // -5.96 dBm untuk raw 4294961336).
+    fun signedDbm(raw: Long?): Double? = raw?.let {
+        if (it > 0x7FFFFFFFL) (it - 0x100000000L) / 1000.0 else it / 1000.0
+    }
     return SfpInfo(
         interfaceName = iface,
         type = null, // tidak di tabel; dari terminal bila perlu
@@ -239,8 +243,8 @@ fun parseSfpRow(iface: String, r: M2Message): SfpInfo? {
         temperatureC = r.uint(InterfaceFields.SFP_TEMPERATURE)?.toDouble(),
         supplyVoltageV = r.uint(InterfaceFields.SFP_VOLTAGE)?.let { it / 1000.0 },
         txBiasCurrentMa = r.uint(InterfaceFields.SFP_TX_BIAS)?.toDouble(),
-        txPowerDbm = r.uint(InterfaceFields.SFP_TX_POWER)?.let { it / 1000.0 },
-        rxPowerDbm = rxDbm,
+        txPowerDbm = signedDbm(r.uint(InterfaceFields.SFP_TX_POWER)),
+        rxPowerDbm = signedDbm(r.uint(InterfaceFields.SFP_RX_POWER)),
         rxLoss = r.bool(InterfaceFields.SFP_RX_LOSS),
         txFault = r.bool(InterfaceFields.SFP_TX_FAULT),
         modulePresent = true, // ada vendor = modul kepasang
